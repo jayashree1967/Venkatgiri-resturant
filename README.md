@@ -72,7 +72,7 @@ For Drizzle Kit schema operations, also configure `SQL_ADMIN_USER` and `SQL_ADMI
 - Never commit `.env`, service-account files, private keys or production credentials.
 - Firebase web configuration values use the `VITE_FIREBASE_*` variables in `.env`. Restrict the Firebase API key and configure Firebase Authentication authorized domains and security rules in the Firebase console.
 - Firebase Admin uses Application Default Credentials. For local development, set `GOOGLE_APPLICATION_CREDENTIALS` to the path of a service-account JSON file outside the repository; never commit that file.
-- Configure Razorpay credentials only when enabling live payments. Use test credentials during development.
+- Razorpay order creation and server-side verification are implemented, but the customer-facing checkout widget is not yet integrated. Keep `ENABLE_LIVE_RAZORPAY_CHECKOUT=false` (the default); the app will not advertise or accept live online payments until that UI flow is implemented and tested. Use cashier settlement in the meantime.
 - Demo payment simulation is available only outside production. It is disabled automatically when `NODE_ENV=production`, regardless of `ENABLE_DEMO_PAYMENTS`.
 - Set `APP_URL` to the public application URL in production.
 
@@ -81,7 +81,7 @@ For Drizzle Kit schema operations, also configure `SQL_ADMIN_USER` and `SQL_ADMI
 1. Use Node.js 20.19+ and install dependencies with the committed lockfile (`bun install --frozen-lockfile`).
 2. Provision PostgreSQL and configure a dedicated application database user with only the required privileges.
 3. Set `NODE_ENV=production`, `APP_URL`, all required database variables, Firebase web configuration, `FIREBASE_PROJECT_ID`, and server-side Firebase Application Default Credentials.
-4. Configure Razorpay live keys and webhook verification before accepting real online payments. Never enable demo payments in production.
+4. Keep `ENABLE_LIVE_RAZORPAY_CHECKOUT=false` until the Razorpay checkout widget, payment verification flow, webhook handling, and end-to-end payment tests are complete. Never enable demo payments in production.
 5. Run `npm run lint` and `npm run build` before release, then start with `npm start`.
 6. Configure HTTPS at the hosting platform, backups, database migrations, log retention, and uptime monitoring against `/healthz`.
 7. Verify role permissions, customer ordering, QR table flows, reservations, refunds, payment reconciliation, and recovery from database/network failures in a staging environment.
