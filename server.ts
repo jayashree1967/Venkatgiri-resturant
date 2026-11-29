@@ -277,7 +277,7 @@ app.get('/api/menu', async (_req, res) => {
 });
 
 // Active table directory for QR demo/launcher (returns table label + section + secure active token)
-app.get('/api/tables/qr-directory', async (_req, res) => {
+app.get('/api/tables/qr-directory', requireAuth, requireRoles(['OWNER', 'MANAGER']), async (_req, res) => {
   try {
     await ensureSeeded();
     const rows = await db
@@ -4551,7 +4551,18 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distPath));
+    app.use('/api', (_req, res) => {
+      res.status(404).json({ error: 'API endpoint not found.' });
+    });
+    app.use(express.static(distPath, {
+      maxAge: '1y',
+      immutable: true,
+      setHeaders(res, filePath) {
+        if (filePath.endsWith('index.html')) {
+          res.setHeader('Cache-Control', 'no-cache');
+        }
+      },
+    }));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
