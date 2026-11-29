@@ -867,6 +867,8 @@ export const TableOrderPage: React.FC = () => {
                   </div>
                 </div>
 
+                {demoModeEnabled && (
+                <>
                 {/* Isolated DEMO PAYMENT MODE Sandbox Block */}
                 <div className="p-4 bg-[#FFFBEB] border border-[#F59E0B]/60 rounded-xl space-y-3">
                   <div className="flex items-center justify-between gap-2">
@@ -897,6 +899,9 @@ export const TableOrderPage: React.FC = () => {
                     </span>
                   </button>
                 </div>
+
+                </>
+                )}
 
                 {lastDemoReceipt && (
                   <div className="p-3.5 bg-[#EDF7F0] border border-[#B7DFC2] rounded-lg text-xs text-[#1E5629] space-y-1">
@@ -929,7 +934,7 @@ export const TableOrderPage: React.FC = () => {
                     </div>
                     <button
                       type="button"
-                      disabled={sessionBillTotal <= 0}
+                      disabled={!liveRazorpayConfigured || sessionBillTotal <= 0}
                       onClick={handlePayOnline}
                       className="w-full py-2 border border-[#D4C8B8] text-[#574E46] text-xs font-medium rounded-lg hover:border-[#1A1714] hover:text-[#1A1714] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                     >
@@ -1265,6 +1270,7 @@ export const TableOrderPage: React.FC = () => {
             </div>
 
             <div className="p-5 border-t border-[#E5DDD0] bg-white space-y-2.5">
+              {demoModeEnabled && (
               <div className="p-3 bg-[#FFFBEB] border border-[#E8C574] rounded-xl space-y-2">
                 <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#92400E]">
                   <span className="inline-flex items-center gap-1.5">
@@ -1289,6 +1295,7 @@ export const TableOrderPage: React.FC = () => {
                   Simulate a successful or failed online payment. Order dispatches to kitchen only on success.
                 </p>
               </div>
+              )}
               <button
                 type="button"
                 disabled={submittingOrder || cart.length === 0}
