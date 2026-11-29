@@ -1,0 +1,6 @@
+{
+  "name": "Venkatgiri Restaurant",
+  "description": "Digital restaurant website, table-based QR ordering system, real-time Kitchen Display System, and restaurant operations platform for Venkatgiri Restaurant, Kalaburagi (Gulbarga), Karnataka.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
