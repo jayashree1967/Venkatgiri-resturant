@@ -2568,6 +2568,16 @@ app.post('/api/payments/razorpay/verify', rateLimit(20), async (req, res) => {
     if (!session || session.status === 'PAID' || session.status === 'CLOSED') {
       return res.status(409).json({ error: 'This table session is already closed or paid.' });
     }
+    const currentSessionOrders = await db
+      .select()
+      .from(orders)
+      .where(and(eq(orders.sessionId, normalizedSessionId), ne(orders.status, 'CANCELLED')));
+    const currentTotalPaise = Math.round(
+      currentSessionOrders.reduce((sum, order) => sum + Number(order.totalAmount), 0) * 100
+    );
+    if (currentTotalPaise !== expectedAmount) {
+      return res.status(409).json({ error: 'The table bill changed after checkout started. Create a new payment order.' });
+    }
 
     const updatedPayment = await db.transaction(async (tx) => {
       await tx.execute(sql`select id from table_sessions where id = ${session.id} for update`);
