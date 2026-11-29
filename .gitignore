@@ -1,8 +1,25 @@
+# Dependencies and build output
 node_modules/
-build/
 dist/
+build/
 coverage/
-.DS_Store
-*.log
-.env*
+
+# Local environment and secrets
+.env
+.env.*
 !.env.example
+*.pem
+*.key
+service-account*.json
+firebase-adminsdk*.json
+
+# Logs and local files
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Runtime output
+*.pid
+*.seed
