@@ -250,7 +250,7 @@ app.get('/api/restaurant', async (_req, res) => {
     const profile = await getRestaurantRow();
     res.json({
       ...profile,
-      razorpayConfigured: Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET),
+      razorpayConfigured: Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET && process.env.ENABLE_LIVE_RAZORPAY_CHECKOUT === 'true'),
     });
   } catch (error) {
     console.error('Failed to fetch restaurant profile:', error);
@@ -2290,7 +2290,7 @@ app.get('/api/admin/billing', requireAuth, requireRoles(BILLING_ROLES), async (_
     res.json({
       openBills,
       payments: paymentHistory,
-      razorpayConfigured: Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET),
+      razorpayConfigured: Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET && process.env.ENABLE_LIVE_RAZORPAY_CHECKOUT === 'true'),
       demoModeEnabled: true,
     });
   } catch (error) {
@@ -2426,7 +2426,7 @@ app.post(
 app.post('/api/payments/razorpay/create-order', rateLimit(15), async (req, res) => {
   const keyId = process.env.RAZORPAY_KEY_ID;
   const keySecret = process.env.RAZORPAY_KEY_SECRET;
-  if (!keyId || !keySecret) {
+  if (!keyId || !keySecret || process.env.ENABLE_LIVE_RAZORPAY_CHECKOUT !== 'true') {
     return res.status(503).json({
       code: 'GATEWAY_NOT_CONFIGURED',
       error:
@@ -2625,7 +2625,7 @@ app.post('/api/payments/razorpay/verify', rateLimit(20), async (req, res) => {
 // Strictly separate from live Razorpay routes above so live credentials can be plugged in later.
 
 app.get('/api/payments/config', (_req, res) => {
-  const liveRazorpayConfigured = Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET);
+  const liveRazorpayConfigured = Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET && process.env.ENABLE_LIVE_RAZORPAY_CHECKOUT === 'true');
   res.json({
     demoModeEnabled: demoPaymentsEnabled,
     liveRazorpayConfigured,
