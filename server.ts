@@ -2435,10 +2435,23 @@ app.post('/api/payments/razorpay/create-order', rateLimit(15), async (req, res) 
   }
   try {
     const { sessionId } = req.body || {};
+    const normalizedSessionId = Number(sessionId);
+    if (!Number.isInteger(normalizedSessionId) || normalizedSessionId <= 0) {
+      return res.status(400).json({ error: 'A valid table session is required.' });
+    }
+    const [session] = await db
+      .select()
+      .from(tableSessions)
+      .where(eq(tableSessions.id, normalizedSessionId))
+      .limit(1);
+    if (!session || session.status === 'PAID' || session.status === 'CLOSED') {
+      return res.status(400).json({ error: 'This table session is not payable.' });
+    }
+
     const sessionOrders = await db
       .select()
       .from(orders)
-      .where(and(eq(orders.sessionId, Number(sessionId)), ne(orders.status, 'CANCELLED')));
+      .where(and(eq(orders.sessionId, normalizedSessionId), ne(orders.status, 'CANCELLED')));
     const totalAmount = sessionOrders.reduce((s, o) => s + Number(o.totalAmount), 0);
     if (totalAmount <= 0) {
       return res.status(400).json({ error: 'No payable balance found for this session.' });
@@ -2454,13 +2467,22 @@ app.post('/api/payments/razorpay/create-order', rateLimit(15), async (req, res) 
       body: JSON.stringify({
         amount: Math.round(totalAmount * 100),
         currency: 'INR',
-        receipt: `sess_${sessionId}_${Date.now()}`,
+        receipt: `sess_${normalizedSessionId}_${Date.now()}`,
       }),
     });
     if (!rzpRes.ok) {
       return res.status(502).json({ error: 'Razorpay gateway rejected order creation.' });
     }
     const rzpOrder = await rzpRes.json();
+    await db.insert(payments).values({
+      invoiceNumber: generateInvoiceNumber(),
+      orderId: sessionOrders[0]?.id ?? null,
+      sessionId: normalizedSessionId,
+      method: 'RAZORPAY',
+      amount: totalAmount.toFixed(2),
+      status: 'PENDING',
+      gatewayOrderId: String(rzpOrder.id),
+    });
     res.json({ keyId, order: rzpOrder });
   } catch (error) {
     console.error('Razorpay create order error:', error);
@@ -2469,22 +2491,25 @@ app.post('/api/payments/razorpay/create-order', rateLimit(15), async (req, res) 
 });
 
 app.post('/api/payments/razorpay/verify', rateLimit(20), async (req, res) => {
+  const keyId = process.env.RAZORPAY_KEY_ID;
   const keySecret = process.env.RAZORPAY_KEY_SECRET;
-  if (!keySecret) {
+  if (!keyId || !keySecret) {
     return res.status(503).json({
       code: 'GATEWAY_NOT_CONFIGURED',
-      error: 'Razorpay verification secret is not configured.',
+      error: 'Razorpay credentials are not configured.',
     });
   }
   try {
     const { razorpay_order_id, razorpay_payment_id, razorpay_signature, sessionId } = req.body || {};
-    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature || !sessionId) {
       return res.status(400).json({ error: 'Missing payment verification parameters.' });
     }
 
+    const orderId = String(razorpay_order_id);
+    const paymentId = String(razorpay_payment_id);
     const expectedSig = crypto
       .createHmac('sha256', keySecret)
-      .update(`${razorpay_order_id}|${razorpay_payment_id}`)
+      .update(`${orderId}|${paymentId}`)
       .digest('hex');
 
     const sigBuf = Buffer.from(String(razorpay_signature));
@@ -2493,46 +2518,84 @@ app.post('/api/payments/razorpay/verify', rateLimit(20), async (req, res) => {
       return res.status(400).json({ error: 'Payment signature verification failed.' });
     }
 
+    const normalizedSessionId = Number(sessionId);
+    const [pendingPayment] = await db
+      .select()
+      .from(payments)
+      .where(and(
+        eq(payments.gatewayOrderId, orderId),
+        eq(payments.sessionId, normalizedSessionId),
+        eq(payments.method, 'RAZORPAY')
+      ))
+      .limit(1);
+
+    if (!pendingPayment) {
+      return res.status(400).json({ error: 'Payment order does not match this table session.' });
+    }
+    if (pendingPayment.status === 'VERIFIED') {
+      if (pendingPayment.gatewayPaymentId === paymentId) {
+        return res.json({ verified: true, alreadyProcessed: true, payment: pendingPayment });
+      }
+      return res.status(409).json({ error: 'This payment order has already been used.' });
+    }
+    if (pendingPayment.status !== 'PENDING') {
+      return res.status(409).json({ error: 'This payment order is no longer payable.' });
+    }
+
+    const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
+    const gatewayResponse = await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}`, {
+      headers: { Authorization: `Basic ${auth}` },
+    });
+    if (!gatewayResponse.ok) {
+      return res.status(502).json({ error: 'Unable to confirm payment status with Razorpay.' });
+    }
+    const gatewayPayment = await gatewayResponse.json();
+    const expectedAmount = Math.round(Number(pendingPayment.amount) * 100);
+    if (
+      gatewayPayment.order_id !== orderId ||
+      Number(gatewayPayment.amount) !== expectedAmount ||
+      gatewayPayment.currency !== 'INR' ||
+      gatewayPayment.status !== 'captured'
+    ) {
+      return res.status(400).json({ error: 'Razorpay payment is not captured for the expected order and amount.' });
+    }
+
     const [session] = await db
       .select()
       .from(tableSessions)
-      .where(eq(tableSessions.id, Number(sessionId)))
+      .where(eq(tableSessions.id, normalizedSessionId))
       .limit(1);
-    if (!session) {
-      return res.status(404).json({ error: 'Session not found.' });
+    if (!session || session.status === 'PAID' || session.status === 'CLOSED') {
+      return res.status(409).json({ error: 'This table session is already closed or paid.' });
     }
-    const sessionOrders = await db
-      .select()
-      .from(orders)
-      .where(and(eq(orders.sessionId, session.id), ne(orders.status, 'CANCELLED')));
-    const totalAmount = sessionOrders.reduce((s, o) => s + Number(o.totalAmount), 0);
 
-    const [pay] = await db
-      .insert(payments)
-      .values({
-        invoiceNumber: generateInvoiceNumber(),
-        orderId: sessionOrders[0]?.id ?? null,
-        sessionId: session.id,
-        method: 'RAZORPAY',
-        amount: totalAmount.toFixed(2),
-        status: 'VERIFIED',
-        gatewayOrderId: String(razorpay_order_id),
-        gatewayPaymentId: String(razorpay_payment_id),
-        gatewaySignature: String(razorpay_signature),
-      })
-      .returning();
-
-    await db
-      .update(tableSessions)
-      .set({ status: 'PAID', closedAt: new Date() })
-      .where(eq(tableSessions.id, session.id));
-    await db
-      .update(diningTables)
-      .set({ status: 'CLEANING', updatedAt: new Date() })
-      .where(eq(diningTables.id, session.tableId));
+    const updatedPayment = await db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(payments)
+        .set({
+          status: 'VERIFIED',
+          gatewayPaymentId: paymentId,
+          gatewaySignature: String(razorpay_signature),
+          paidAt: new Date(),
+        })
+        .where(and(eq(payments.id, pendingPayment.id), eq(payments.status, 'PENDING')))
+        .returning();
+      if (!updated) {
+        throw new Error('Payment order has already been processed.');
+      }
+      await tx
+        .update(tableSessions)
+        .set({ status: 'PAID', closedAt: new Date() })
+        .where(and(eq(tableSessions.id, session.id), ne(tableSessions.status, 'PAID')));
+      await tx
+        .update(diningTables)
+        .set({ status: 'CLEANING', updatedAt: new Date() })
+        .where(eq(diningTables.id, session.tableId));
+      return updated;
+    });
 
     broadcastEvent('table:updated', { tableId: session.tableId, status: 'CLEANING' });
-    res.json({ verified: true, payment: pay });
+    res.json({ verified: true, payment: updatedPayment });
   } catch (error) {
     console.error('Razorpay verify failed:', error);
     res.status(500).json({ error: 'Unable to verify payment.' });
