@@ -1,8 +1,8 @@
+import 'dotenv/config';
 import crypto from 'crypto';
 import http from 'http';
 import path from 'path';
 import express from 'express';
-import dotenv from 'dotenv';
 import { WebSocketServer, WebSocket } from 'ws';
 import QRCode from 'qrcode';
 import { and, desc, eq, gte, inArray, ne, sql } from 'drizzle-orm';
@@ -54,7 +54,6 @@ import {
 } from './src/middleware/auth.ts';
 import { getAiDishRecommendations, getAiOperationalInsights } from './src/lib/gemini.ts';
 
-dotenv.config();
 
 const app = express();
 const server = http.createServer(app);
