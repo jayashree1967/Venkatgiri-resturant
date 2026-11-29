@@ -2570,6 +2570,16 @@ app.post('/api/payments/razorpay/verify', rateLimit(20), async (req, res) => {
     }
 
     const updatedPayment = await db.transaction(async (tx) => {
+      await tx.execute(sql`select id from table_sessions where id = ${session.id} for update`);
+      const [lockedSession] = await tx
+        .select()
+        .from(tableSessions)
+        .where(eq(tableSessions.id, session.id))
+        .limit(1);
+      if (!lockedSession || lockedSession.status === 'PAID' || lockedSession.status === 'CLOSED') {
+        throw new Error('This table session has already been paid or closed.');
+      }
+
       const [updated] = await tx
         .update(payments)
         .set({
@@ -2587,6 +2597,15 @@ app.post('/api/payments/razorpay/verify', rateLimit(20), async (req, res) => {
         .update(tableSessions)
         .set({ status: 'PAID', closedAt: new Date() })
         .where(and(eq(tableSessions.id, session.id), ne(tableSessions.status, 'PAID')));
+      await tx
+        .update(payments)
+        .set({ status: 'FAILED' })
+        .where(and(
+          eq(payments.sessionId, session.id),
+          eq(payments.method, 'RAZORPAY'),
+          eq(payments.status, 'PENDING'),
+          ne(payments.id, pendingPayment.id)
+        ));
       await tx
         .update(diningTables)
         .set({ status: 'CLEANING', updatedAt: new Date() })
