@@ -55,6 +55,9 @@ import {
 import { getAiDishRecommendations, getAiOperationalInsights } from './src/lib/gemini.ts';
 
 
+const isProduction = process.env.NODE_ENV === 'production';
+const demoPaymentsEnabled = !isProduction && process.env.ENABLE_DEMO_PAYMENTS !== 'false';
+
 const app = express();
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
@@ -66,6 +69,11 @@ app.use(express.json({ limit: '2mb' }));
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (isProduction) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   next();
 });
 
@@ -204,6 +212,16 @@ const DEMO_FAILURE_REASONS: Record<string, { code: string; message: string }> = 
 };
 
 const VALID_DEMO_METHODS = ['UPI', 'CARD', 'NETBANKING', 'WALLET'] as const;
+
+// Health check for hosting platforms and uptime monitors
+app.get('/healthz', async (_req, res) => {
+  try {
+    await db.execute(sql`select 1`);
+    res.status(200).json({ status: 'ok', timestamp: new Date().toISOString() });
+  } catch {
+    res.status(503).json({ status: 'unavailable' });
+  }
+});
 
 // SEO Routes
 app.get('/robots.txt', (req, res) => {
@@ -2527,16 +2545,25 @@ app.post('/api/payments/razorpay/verify', rateLimit(20), async (req, res) => {
 app.get('/api/payments/config', (_req, res) => {
   const liveRazorpayConfigured = Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET);
   res.json({
-    demoModeEnabled: true,
+    demoModeEnabled: demoPaymentsEnabled,
     liveRazorpayConfigured,
-    activeOnlineMode: liveRazorpayConfigured ? 'LIVE_RAZORPAY' : 'DEMO_SIMULATION',
-    demoNotice:
-      'Demo Payment Mode simulates successful and failed payments without real money or external payment gateway credentials.',
+    onlinePaymentsEnabled: liveRazorpayConfigured || demoPaymentsEnabled,
+    activeOnlineMode: liveRazorpayConfigured ? 'LIVE_RAZORPAY' : demoPaymentsEnabled ? 'DEMO_SIMULATION' : 'DISABLED',
+    demoNotice: demoPaymentsEnabled
+      ? 'Demo Payment Mode simulates successful and failed payments without real money or external payment gateway credentials.'
+      : null,
   });
 });
 
+function requireDemoPayments(_req: express.Request, res: express.Response, next: express.NextFunction) {
+  if (!demoPaymentsEnabled) {
+    return res.status(404).json({ error: 'Demo payments are disabled in this environment.' });
+  }
+  return next();
+}
+
 // Demo Payment for Active Dine-In Table Session (requires valid table QR token + session)
-app.post('/api/payments/demo/session-checkout', optionalAuth, rateLimit(25), async (req: AuthRequest, res) => {
+app.post('/api/payments/demo/session-checkout', requireDemoPayments, optionalAuth, rateLimit(25), async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
     const {
@@ -2702,7 +2729,7 @@ app.post('/api/payments/demo/session-checkout', optionalAuth, rateLimit(25), asy
 });
 
 // Demo Payment for Takeaway Checkout (confirms order to kitchen ONLY on simulated SUCCESS)
-app.post('/api/payments/demo/takeaway-checkout', optionalAuth, rateLimit(25), async (req: AuthRequest, res) => {
+app.post('/api/payments/demo/takeaway-checkout', requireDemoPayments, optionalAuth, rateLimit(25), async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();
     const {
@@ -4515,8 +4542,7 @@ app.post(
 // ==================== STATIC / VITE SERVING ====================
 
 async function startServer() {
-  const isProd = process.env.NODE_ENV === 'production';
-  if (!isProd) {
+  if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
