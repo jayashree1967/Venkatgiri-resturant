@@ -1,10 +1,16 @@
-import { initializeApp, getApps } from 'firebase-admin/app';
+import { initializeApp, getApps, applicationDefault } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import firebaseConfig from '../../firebase-applet-config.json';
+
+const projectId = process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID;
+
+if (!projectId) {
+  throw new Error('FIREBASE_PROJECT_ID must be configured for Firebase Admin authentication.');
+}
 
 if (!getApps().length) {
   initializeApp({
-    projectId: firebaseConfig.projectId,
+    credential: applicationDefault(),
+    projectId,
   });
 }
 
