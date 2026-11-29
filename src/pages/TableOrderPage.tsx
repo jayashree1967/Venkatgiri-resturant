@@ -97,6 +97,7 @@ export const TableOrderPage: React.FC = () => {
   const [problemNote, setProblemNote] = useState('');
   const [razorpayNotice, setRazorpayNotice] = useState('');
   const [liveRazorpayConfigured, setLiveRazorpayConfigured] = useState(false);
+  const [demoModeEnabled, setDemoModeEnabled] = useState(false);
   const [demoPayOpen, setDemoPayOpen] = useState(false);
   const [demoPayMode, setDemoPayMode] = useState<'session' | 'cart'>('session');
   const [lastDemoReceipt, setLastDemoReceipt] = useState<DemoPaymentReceipt | null>(null);
@@ -127,7 +128,10 @@ export const TableOrderPage: React.FC = () => {
     fetch('/api/payments/config')
       .then((r) => (r.ok ? r.json() : null))
       .then((cfg) => {
-        if (cfg) setLiveRazorpayConfigured(Boolean(cfg.liveRazorpayConfigured));
+        if (cfg) {
+          setLiveRazorpayConfigured(Boolean(cfg.liveRazorpayConfigured));
+          setDemoModeEnabled(Boolean(cfg.demoModeEnabled));
+        }
       })
       .catch(() => undefined);
   }, [loadSession]);
@@ -589,7 +593,7 @@ export const TableOrderPage: React.FC = () => {
           <div className="p-3.5 bg-[#EDF5EB] border border-[#C6DEC2] rounded-lg text-xs font-medium text-[#1E5629] flex flex-wrap items-center justify-between gap-2">
             <span>{orderNotice}</span>
             <div className="flex items-center gap-2">
-              {sessionBillTotal > 0 && (
+              {demoModeEnabled && sessionBillTotal > 0 && (
                 <button
                   type="button"
                   onClick={() => setDemoPayOpen(true)}
@@ -878,7 +882,7 @@ export const TableOrderPage: React.FC = () => {
                   </p>
                   <button
                     type="button"
-                    disabled={sessionBillTotal <= 0}
+                    disabled={!demoModeEnabled || sessionBillTotal <= 0}
                     onClick={() => {
                       setDemoPayMode('session');
                       setDemoPayOpen(true);
@@ -1271,7 +1275,7 @@ export const TableOrderPage: React.FC = () => {
                 </div>
                 <button
                   type="button"
-                  disabled={submittingOrder || cart.length === 0}
+                  disabled={!demoModeEnabled || submittingOrder || cart.length === 0}
                   onClick={() => {
                     setDemoPayMode('cart');
                     setDemoPayOpen(true);
@@ -1300,7 +1304,7 @@ export const TableOrderPage: React.FC = () => {
 
       {/* Isolated Demo Payment Mode Simulator Modal */}
       <DemoPaymentModal
-        isOpen={demoPayOpen}
+        isOpen={demoPayOpen && demoModeEnabled}
         onClose={() => {
           setDemoPayOpen(false);
           loadSession();
