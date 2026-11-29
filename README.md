@@ -70,6 +70,7 @@ For Drizzle Kit schema operations, also configure `SQL_ADMIN_USER` and `SQL_ADMI
 - Keep API keys, passwords, OAuth credentials and payment secrets in environment variables.
 - Never commit `.env`, service-account files, private keys or production credentials.
 - Firebase web configuration values use the `VITE_FIREBASE_*` variables in `.env`. Restrict the Firebase API key and configure Firebase Authentication authorized domains and security rules in the Firebase console.
+- Firebase Admin uses Application Default Credentials. For local development, set `GOOGLE_APPLICATION_CREDENTIALS` to the path of a service-account JSON file outside the repository; never commit that file.
 - Configure Razorpay credentials only when enabling live payments. Use test credentials during development.
 - Set `APP_URL` to the public application URL in production.
 
